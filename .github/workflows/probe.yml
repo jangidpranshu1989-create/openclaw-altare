@@ -1,0 +1,11 @@
+name: probe altr flags
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for i in 1 2 3 4 5 6; do curl -fsSL -A 'Mozilla/5.0 (X11; Linux x86_64)' -o altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64 && break; sleep 10; done
+          sudo install altr /usr/local/bin/altr
+          altr docker set --help; altr docker env --help; altr env --help | head -30; altr server locations --help | head; altr apps --help | head -20
+          strings altr | grep -io 'data[_ ]\?folder[a-z ]*\|dataDir[a-zA-Z]*\|volumePath\|persistPath\|"volume[a-zA-Z]*' | sort | uniq -c | head
