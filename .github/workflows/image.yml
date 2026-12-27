@@ -38,7 +38,7 @@ jobs:
             docker logs oc 2>&1 | tail -120; return 1
           }
           run; wait_up
-          docker logs oc 2>&1 | tail -40
+          docker logs oc 2>&1 | grep -a "altare-start" || true
           curl -s -o /dev/null -w 'dashboard: %{http_code}\n' http://127.0.0.1:18789/
           oc() { docker exec -u node -e HOME=/data/home oc node /app/openclaw.mjs "$@"; }
           oc plugins inspect whatsapp | head -15
@@ -52,6 +52,7 @@ jobs:
           run; wait_up   # fresh container, same /data, like a redeploy
           oc plugins inspect whatsapp >/dev/null && echo "plugin kept across redeploy"
           docker exec oc grep -q '+919999999999' /data/.openclaw/openclaw.json && echo "settings kept"
+          docker exec oc grep -q 'groq/openai/gpt-oss-120b' /data/.openclaw/openclaw.json && echo "model set" || { echo "model NOT set"; docker logs oc 2>&1 | grep -a altare-start; exit 1; }
           docker inspect oc --format 'OOMKilled={{.State.OOMKilled}}'
           docker logs oc 2>&1 | tail -15
       - name: Publish

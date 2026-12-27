@@ -70,7 +70,11 @@ if [ -z "$model" ]; then
   fi
 fi
 if [ -n "$model" ]; then
-  oc config set agents.defaults.model.primary "$model" >/dev/null 2>&1 && log "model: $model" || log "could not set model $model"
+  if out=$(oc config set --batch-json '[{"path":"agents.defaults.model.primary","value":"'"$model"'"}]' 2>&1); then
+    log "model: $model"
+  else
+    log "could not set model $model: $(printf '%s' "$out" | tail -3)"
+  fi
 fi
 [ -n "${OPENCLAW_MODEL_FALLBACKS:-}" ] && oc config set --batch-json \
   '[{"path":"agents.defaults.model.fallbacks","value":['"$(printf '%s' "$OPENCLAW_MODEL_FALLBACKS" | tr -d ' ' | awk -F, '{for(i=1;i<=NF;i++) if($i!="") printf "%s\"%s\"", (n++?",":""), $i}')"']}]' >/dev/null 2>&1
