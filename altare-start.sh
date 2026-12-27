@@ -48,6 +48,14 @@ if ! oc plugins inspect whatsapp >/dev/null 2>&1; then
     || log "WhatsApp plugin install failed"
 fi
 
+# --- Groq is a separate provider plugin (Gemini, NVIDIA, OpenRouter, OpenAI, Anthropic are built in)
+if [ -n "${GROQ_API_KEY:-}" ] && ! oc plugins inspect groq >/dev/null 2>&1; then
+  log "installing the Groq provider plugin (first boot only)"
+  oc plugins install @openclaw/groq-provider --accept-capabilities >/dev/null 2>&1 \
+    || oc plugins install npm:@openclaw/groq-provider --accept-capabilities 2>&1 | tail -5 \
+    || log "Groq plugin install failed"
+fi
+
 # --- Who may talk to the bot on WhatsApp.
 # WHATSAPP_ALLOW_FROM: your number(s) with country code, comma separated, e.g. +919876543210
 # WHATSAPP_SELF_CHAT=1 when the linked WhatsApp is your own personal number (chat with yourself).
