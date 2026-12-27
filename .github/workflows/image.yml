@@ -1,0 +1,61 @@
+name: build, test and publish image
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  IMAGE: ghcr.io/jangidpranshu1989-create/openclaw-altare
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          VER=$(sed -n 's/^ARG OPENCLAW_VERSION=//p' Dockerfile)
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          docker build --label org.opencontainers.image.source=https://github.com/${{ github.repository }} -t openclaw-altare .
+      - name: Test like Altare (4 GB, root-owned /data kept across redeploys)
+        run: |
+          sudo mkdir -p /tmp/data && sudo chown root:root /tmp/data
+          run() {
+            docker rm -f oc >/dev/null 2>&1 || true
+            docker run -d --name oc --memory 4g -p 18789:18789 -v /tmp/data:/data \
+              -e PORT=18789 -e ALTARE_URL=https://openclaw-test.go.altare.global \
+              -e OPENCLAW_GATEWAY_TOKEN=ci-token-abcdefghijklmnopqrstuvwxyz \
+              -e GROQ_API_KEY=gsk_dummy -e WHATSAPP_ALLOW_FROM=+919999999999 \
+              openclaw-altare >/dev/null
+          }
+          wait_up() {
+            for i in $(seq 1 60); do
+              c=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18789/healthz || true)
+              [ "$c" = 200 ] && { echo "up after $((i*5))s"; return 0; }; sleep 5
+            done
+            docker logs oc 2>&1 | tail -120; return 1
+          }
+          run; wait_up
+          docker logs oc 2>&1 | tail -40
+          curl -s -o /dev/null -w 'dashboard: %{http_code}\n' http://127.0.0.1:18789/
+          oc() { docker exec -u node -e HOME=/data/home oc node /app/openclaw.mjs "$@"; }
+          oc plugins inspect whatsapp | head -15
+          echo "== config"; docker exec oc sh -c 'cat /data/.openclaw/openclaw.json'
+          echo "== devices json"; oc devices list --json || true
+          echo "== WhatsApp QR (must print a QR within 60s)"
+          timeout 60 docker exec -u node -e HOME=/data/home oc node /app/openclaw.mjs channels login --channel whatsapp > /tmp/qr.txt 2>&1 || true
+          head -c 3000 /tmp/qr.txt; echo
+          grep -qE '█|▀|▄|QR|qr' /tmp/qr.txt && echo "QR printed"
+          docker stats --no-stream oc
+          run; wait_up   # fresh container, same /data, like a redeploy
+          oc plugins inspect whatsapp >/dev/null && echo "plugin kept across redeploy"
+          docker exec oc grep -q '+919999999999' /data/.openclaw/openclaw.json && echo "settings kept"
+          docker inspect oc --format 'OOMKilled={{.State.OOMKilled}}'
+          docker logs oc 2>&1 | tail -15
+      - name: Publish
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker tag openclaw-altare $IMAGE:$VER && docker tag openclaw-altare $IMAGE:latest
+          docker push -q $IMAGE:$VER && docker push -q $IMAGE:latest

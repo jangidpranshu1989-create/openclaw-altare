@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Boot script for OpenClaw on Altare.
+#  1. prepares /data (Altare's kept folder) for the "node" user
+#  2. points the Gateway at Altare's port and public URL ($ALTARE_URL)
+#  3. installs the WhatsApp plugin and applies WhatsApp/model settings from variables
+#  4. approves Control UI browsers that already signed in with the gateway token
+#  5. starts the Gateway as the "node" user
+set -u
+DATA="${OPENCLAW_DATA:-/data}"
+PORT="${PORT:-${OPENCLAW_GATEWAY_PORT:-18789}}"
+PUBLIC_URL="${PUBLIC_URL:-${ALTARE_URL:-}}"
+export OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-$DATA/.openclaw}"
+export OPENCLAW_WORKSPACE_DIR="${OPENCLAW_WORKSPACE_DIR:-$DATA/workspace}"
+export OPENCLAW_GATEWAY_PORT="$PORT"
+export HOME="$DATA/home"
+log() { echo "[altare-start] $*"; }
+
+if [ -z "${OPENCLAW_GATEWAY_TOKEN:-}" ] || [ "${#OPENCLAW_GATEWAY_TOKEN}" -lt 24 ]; then
+  log "ERROR: set OPENCLAW_GATEWAY_TOKEN (24+ random characters) in the app's variables. It is the dashboard password."
+  exit 1
+fi
+
+mkdir -p "$OPENCLAW_STATE_DIR" "$OPENCLAW_WORKSPACE_DIR" "$HOME"
+if [ "$(id -u)" = 0 ]; then
+  chown -R node:node "$DATA" 2>/dev/null || true
+  AS_NODE=(setpriv --reuid=node --regid=node --init-groups --)
+else
+  AS_NODE=()
+fi
+oc() { "${AS_NODE[@]}" env HOME="$HOME" node /app/openclaw.mjs "$@"; }
+
+# A stale lock from a hard stop must not block the next start.
+find "$OPENCLAW_STATE_DIR" -maxdepth 2 -name '*.lock' -mmin +0 -delete 2>/dev/null || true
+
+# --- Gateway: Altare's port and HTTPS address
+batch='[{"path":"gateway.mode","value":"local"},{"path":"gateway.bind","value":"lan"},{"path":"gateway.port","value":'"$PORT"'}'
+if [ -n "$PUBLIC_URL" ]; then
+  batch="$batch"',{"path":"gateway.publicOrigin","value":"'"${PUBLIC_URL%/}"'"}'
+fi
+batch="$batch]"
+oc config set --batch-json "$batch" >/dev/null 2>&1 || log "gateway settings failed (continuing)"
+
+# --- WhatsApp plugin (kept in /data, so this runs once)
+if ! oc plugins inspect whatsapp >/dev/null 2>&1; then
+  log "installing the WhatsApp plugin (first boot only)"
+  oc plugins install @openclaw/whatsapp --accept-capabilities >/dev/null 2>&1 \
+    || oc plugins install npm:@openclaw/whatsapp --accept-capabilities 2>&1 | tail -5 \
+    || log "WhatsApp plugin install failed"
+fi
+
+# --- Who may talk to the bot on WhatsApp.
+# WHATSAPP_ALLOW_FROM: your number(s) with country code, comma separated, e.g. +919876543210
+# WHATSAPP_SELF_CHAT=1 when the linked WhatsApp is your own personal number (chat with yourself).
+if [ -n "${WHATSAPP_ALLOW_FROM:-}" ]; then
+  nums=$(printf '%s' "$WHATSAPP_ALLOW_FROM" | tr -d ' ' | awk -F, '{for(i=1;i<=NF;i++) if($i!="") printf "%s\"%s\"", (n++?",":""), $i}')
+  wa='[{"path":"channels.whatsapp.dmPolicy","value":"allowlist"},{"path":"channels.whatsapp.allowFrom","value":['"$nums"']},{"path":"channels.whatsapp.groupPolicy","value":"allowlist"},{"path":"channels.whatsapp.groupAllowFrom","value":['"$nums"']}'
+  [ "${WHATSAPP_SELF_CHAT:-0}" = 1 ] && wa="$wa"',{"path":"channels.whatsapp.selfChatMode","value":true}'
+  oc config set --batch-json "$wa]" >/dev/null 2>&1 || log "WhatsApp access settings failed"
+fi
+
+# --- Model: OPENCLAW_MODEL wins; otherwise pick one from the key you set.
+model="${OPENCLAW_MODEL:-}"
+if [ -z "$model" ]; then
+  if   [ -n "${ANTHROPIC_API_KEY:-}" ];  then model="anthropic/claude-sonnet-5-6"
+  elif [ -n "${OPENAI_API_KEY:-}" ];     then model=""
+  elif [ -n "${OPENROUTER_API_KEY:-}" ]; then model="openrouter/auto"
+  elif [ -n "${GEMINI_API_KEY:-}${GOOGLE_API_KEY:-}" ]; then model="google/gemini-4-carbon"
+  elif [ -n "${GROQ_API_KEY:-}" ];       then model="groq/openai/gpt-oss-120b"
+  elif [ -n "${NVIDIA_API_KEY:-}" ];     then model="nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+  fi
+fi
+if [ -n "$model" ]; then
+  oc config set agents.defaults.model.primary "$model" >/dev/null 2>&1 && log "model: $model" || log "could not set model $model"
+fi
+[ -n "${OPENCLAW_MODEL_FALLBACKS:-}" ] && oc config set --batch-json \
+  '[{"path":"agents.defaults.model.fallbacks","value":['"$(printf '%s' "$OPENCLAW_MODEL_FALLBACKS" | tr -d ' ' | awk -F, '{for(i=1;i<=NF;i++) if($i!="") printf "%s\"%s\"", (n++?",":""), $i}')"']}]' >/dev/null 2>&1
+
+chown -R node:node "$DATA" 2>/dev/null || true
+
+# --- Altare has no shell into the container, so approve browser pairing requests here.
+# A browser can only file a request after it signed in with OPENCLAW_GATEWAY_TOKEN.
+# Turn off with AUTO_APPROVE_DEVICES=0.
+if [ "${AUTO_APPROVE_DEVICES:-1}" = 1 ]; then
+  (
+    sleep 20
+    while true; do
+      ids=$(oc devices list --json 2>/dev/null | node -e '
+        let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{
+          const j=JSON.parse(s);const out=new Set();
+          const walk=(v,k)=>{ if(Array.isArray(v)){ if(/pending|request/i.test(k||"")) v.forEach(x=>x&&x.requestId&&out.add(x.requestId)); v.forEach(x=>walk(x,k)); }
+            else if(v&&typeof v==="object") for(const [kk,vv] of Object.entries(v)) walk(vv,kk); };
+          walk(j,"");console.log([...out].join("\n"));}catch(e){}})')
+      for id in $ids; do
+        oc devices approve "$id" >/dev/null 2>&1 && log "approved browser pairing request $id"
+      done
+      sleep 5
+    done
+  ) &
+fi
+
+log "OpenClaw dashboard: ${PUBLIC_URL:-http://0.0.0.0:$PORT}  (sign in with OPENCLAW_GATEWAY_TOKEN)"
+cd /app
+exec "${AS_NODE[@]}" env HOME="$HOME" node /app/docker-entrypoint.mjs node openclaw.mjs gateway --bind lan --port "$PORT" --allow-unconfigured
