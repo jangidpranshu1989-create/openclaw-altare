@@ -42,6 +42,8 @@ jobs:
           curl -s -o /dev/null -w 'dashboard: %{http_code}\n' http://127.0.0.1:18789/
           oc() { docker exec -u node -e HOME=/data/home oc node /app/openclaw.mjs "$@"; }
           oc plugins inspect whatsapp | head -15
+          oc plugins inspect groq | head -8 || echo "groq plugin missing"
+          oc models list --provider groq 2>&1 | head -10 || true
           echo "== config"; docker exec oc sh -c 'cat /data/.openclaw/openclaw.json'
           echo "== devices json"; oc devices list --json || true
           echo "== WhatsApp QR (must print a QR within 60s)"
@@ -53,6 +55,8 @@ jobs:
           oc plugins inspect whatsapp >/dev/null && echo "plugin kept across redeploy"
           docker exec oc grep -q '+919999999999' /data/.openclaw/openclaw.json && echo "settings kept"
           docker exec oc grep -q 'groq/openai/gpt-oss-120b' /data/.openclaw/openclaw.json && echo "model set" || { echo "model NOT set"; docker logs oc 2>&1 | grep -a altare-start; exit 1; }
+          docker logs oc 2>&1 | grep -a altare-start
+          docker logs oc 2>&1 | grep -ai "invalid config\|config error" && exit 1 || true
           docker inspect oc --format 'OOMKilled={{.State.OOMKilled}}'
           docker logs oc 2>&1 | tail -15
       - name: Publish

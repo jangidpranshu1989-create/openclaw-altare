@@ -30,7 +30,21 @@ fi
 oc() { "${AS_NODE[@]}" env HOME="$HOME" node /app/openclaw.mjs "$@"; }
 
 # A stale lock from a hard stop must not block the next start.
-find "$OPENCLAW_STATE_DIR" -maxdepth 2 -name '*.lock' -mmin +0 -delete 2>/dev/null || true
+# Nothing else runs at boot, so the previous container's locks are always stale.
+rm -rf "$OPENCLAW_STATE_DIR/tmp" 2>/dev/null || true
+find "$OPENCLAW_STATE_DIR" -maxdepth 3 -name '*.lock' -delete 2>/dev/null || true
+
+# Write one setting straight into openclaw.json (used when "config set" refuses a value
+# it can't check offline, like a model id before the provider's live list is loaded).
+jset() {
+  "${AS_NODE[@]}" node -e '
+    const fs=require("fs"),p=process.env.OPENCLAW_STATE_DIR+"/openclaw.json";
+    let c={};try{c=JSON.parse(fs.readFileSync(p,"utf8"))}catch(e){}
+    let o=c;const k=process.argv[1].split(".");
+    for(const x of k.slice(0,-1)){if(typeof o[x]!=="object"||o[x]===null)o[x]={};o=o[x];}
+    o[k[k.length-1]]=JSON.parse(process.argv[2]);
+    fs.writeFileSync(p,JSON.stringify(c,null,2));' "$1" "$2"
+}
 
 # --- Gateway: Altare's port and HTTPS address
 batch='[{"path":"gateway.mode","value":"local"},{"path":"gateway.bind","value":"lan"},{"path":"gateway.port","value":'"$PORT"'}'
@@ -81,7 +95,8 @@ if [ -n "$model" ]; then
   if out=$(oc config set --batch-json '[{"path":"agents.defaults.model.primary","value":"'"$model"'"}]' 2>&1); then
     log "model: $model"
   else
-    log "could not set model $model: $(printf '%s' "$out" | tail -3)"
+    jset agents.defaults.model.primary "\"$model\"" && log "model: $model (set directly)" \
+      || log "could not set model $model: $(printf '%s' "$out" | tail -3)"
   fi
 fi
 [ -n "${OPENCLAW_MODEL_FALLBACKS:-}" ] && oc config set --batch-json \
