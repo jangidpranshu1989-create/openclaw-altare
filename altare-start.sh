@@ -70,6 +70,9 @@ if ! oc plugins inspect whatsapp >/dev/null 2>&1; then
     || log "WhatsApp plugin install failed"
 fi
 
+# Trust the WhatsApp plugin explicitly, otherwise the gateway ignores the channel.
+oc config set plugins.entries.whatsapp.enabled true >/dev/null 2>&1 || jset plugins.entries.whatsapp.enabled true 2>/dev/null || true
+
 # --- Groq is a separate provider plugin (Gemini, NVIDIA, OpenRouter, OpenAI, Anthropic are built in)
 if [ -n "${GROQ_API_KEY:-}" ] && ! oc plugins inspect groq >/dev/null 2>&1; then
   log "installing the Groq provider plugin (first boot only)"
