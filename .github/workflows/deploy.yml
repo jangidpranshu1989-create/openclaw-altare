@@ -1,0 +1,27 @@
+name: deploy to altare
+on: workflow_dispatch
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      ALTARE_TOKEN: ${{ secrets.ALTARE_TOKEN }}
+    steps:
+      - name: Install altr
+        run: |
+          for i in 1 2 3 4 5 6; do curl -fsSL -A 'Mozilla/5.0 (X11; Linux x86_64)' -o altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64 && break; sleep 10; done
+          sudo install altr /usr/local/bin/altr
+      - name: Create or update the app
+        env:
+          GW: ${{ secrets.OC_GATEWAY_TOKEN }}
+        run: |
+          retry() { for i in 1 2 3 4 5 6; do out=$("$@" 2>&1) && { echo "$out"; return 0; }; echo "try $i: $out"; sleep 15; done; return 1; }
+          altr whoami
+          if altr docker info openclaw >/dev/null 2>&1; then
+            echo "app exists"
+          else
+            retry altr docker create openclaw ghcr.io/jangidpranshu1989-create/openclaw-altare:latest \
+              --port 18789 --memory 2048 --location in-jpr --auto-update \
+              -e OPENCLAW_GATEWAY_TOKEN="$GW" -e WHATSAPP_ALLOW_FROM=+918529418454 -e WHATSAPP_SELF_CHAT=1
+          fi
+          retry altr docker info openclaw
+          retry altr domains ls openclaw || true
