@@ -96,6 +96,36 @@ if [ -n "${WHATSAPP_ALLOW_FROM:-}" ]; then
   oc config set --batch-json "$wa]" >/dev/null 2>&1 || log "WhatsApp access settings failed"
 fi
 
+# --- Telegram: set TELEGRAM_BOT_TOKEN (from @BotFather) in the Altare env vars.
+# TELEGRAM_ALLOW_FROM: numeric Telegram user id(s), comma separated. If unset, the first person
+# who DMs the bot is approved once (TELEGRAM_AUTO_PAIR_FIRST=0 to disable), everyone else stays blocked.
+if [ -n "${TELEGRAM_BOT_TOKEN:-}" ]; then
+  oc plugins inspect telegram >/dev/null 2>&1 || oc plugins install @openclaw/telegram --accept-capabilities >/dev/null 2>&1 || true
+  oc config set plugins.entries.telegram.enabled true >/dev/null 2>&1 || jset plugins.entries.telegram.enabled true 2>/dev/null || true
+  tg='[{"path":"channels.telegram.enabled","value":true},{"path":"channels.telegram.botToken","value":"'"$TELEGRAM_BOT_TOKEN"'"},{"path":"channels.telegram.groupPolicy","value":"allowlist"}'
+  if [ -n "${TELEGRAM_ALLOW_FROM:-}" ]; then
+    ids=$(printf '%s' "$TELEGRAM_ALLOW_FROM" | tr -d ' ' | awk -F, '{for(i=1;i<=NF;i++) if($i!="") printf "%s\"%s\"", (n++?",":""), $i}')
+    tg="$tg"',{"path":"channels.telegram.dmPolicy","value":"allowlist"},{"path":"channels.telegram.allowFrom","value":['"$ids"']}'
+  else
+    tg="$tg"',{"path":"channels.telegram.dmPolicy","value":"pairing"}'
+  fi
+  oc config set --batch-json "$tg]" >/dev/null 2>&1 || log "Telegram settings failed"
+  if [ -z "${TELEGRAM_ALLOW_FROM:-}" ] && [ "${TELEGRAM_AUTO_PAIR_FIRST:-1}" = 1 ] && [ ! -f "$OPENCLAW_STATE_DIR/.tg-owner-paired" ]; then
+    (
+      sleep 30
+      while [ ! -f "$OPENCLAW_STATE_DIR/.tg-owner-paired" ]; do
+        code=$(oc pairing list telegram --json 2>/dev/null | node -e '
+          let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);
+          const a=Array.isArray(j)?j:(j.requests||j.pending||[]);const r=a[0];if(r)console.log(r.code||r.pairingCode||"")}catch(e){}})')
+        if [ -n "$code" ] && oc pairing approve telegram "$code" >/dev/null 2>&1; then
+          touch "$OPENCLAW_STATE_DIR/.tg-owner-paired"; log "approved the first Telegram user (owner)"
+        fi
+        sleep 5
+      done
+    ) &
+  fi
+fi
+
 # --- Model: OPENCLAW_MODEL wins; otherwise pick one from the key you set.
 model="${OPENCLAW_MODEL:-}"
 if [ -z "$model" ]; then
