@@ -16,8 +16,9 @@ jobs:
           r() { for i in 1 2 3 4 5; do out=$("$@" 2>&1) && { echo "$out" | mask; return 0; }; echo "$out" | grep -q 'heavy traffic' || { echo "$out" | mask; return 1; }; sleep 15; done; }
           echo "== help"; altr --help 2>&1 | mask; altr docker --help 2>&1 | mask; altr team --help 2>&1 | mask
           echo "== info"; r altr docker info openclaw
-          echo "== app env names"; r altr docker env ls openclaw --json | grep -oE '"(name|key)": *"[^"]+"' || true
-          echo "== logs"; for c in "docker logs openclaw" "logs openclaw"; do altr $c --help >/dev/null 2>&1 && { r altr $c | tail -150; break; }; done
+          echo "== app env names"; r altr docker env ls openclaw | awk '{print $1}'
+          echo "== logs help"; altr logs --help 2>&1 | mask
+          echo "== logs"; r altr logs openclaw | tail -200
       - name: Telegram token test
         run: |
           T=""
