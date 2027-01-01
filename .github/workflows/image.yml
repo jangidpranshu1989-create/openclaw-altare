@@ -42,7 +42,7 @@ jobs:
           curl -s -o /dev/null -w 'dashboard: %{http_code}\n' http://127.0.0.1:18789/
           oc() { docker exec -u node -e HOME=/data/home oc node /app/openclaw.mjs "$@"; }
           oc plugins inspect whatsapp | head -15
-          oc plugins inspect groq | head -8 || echo "groq plugin missing"
+          oc plugins inspect groq | head -8 || { echo "groq plugin missing"; docker logs oc 2>&1 | grep -ai groq; exit 1; }
           oc models list --provider groq 2>&1 | head -10 || true
           echo "== config"; docker exec oc sh -c 'cat /data/.openclaw/openclaw.json'
           echo "== devices json"; oc devices list --json || true

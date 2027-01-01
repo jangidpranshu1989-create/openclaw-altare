@@ -1,7 +1,7 @@
 # OpenClaw for Altare Docker Apps (always on, fixed https://<name>.go.altare.global).
 # Pinned to a release so a broken "latest" never takes the bot down.
 # To upgrade: change OPENCLAW_VERSION, push, and the workflow publishes a new image.
-ARG OPENCLAW_VERSION=2026.12.21
+ARG OPENCLAW_VERSION=2026.12.26
 FROM ghcr.io/openclaw/openclaw:${OPENCLAW_VERSION}
 
 USER root
