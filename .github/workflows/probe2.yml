@@ -1,0 +1,15 @@
+name: probe image
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          docker run --rm --entrypoint sh ghcr.io/openclaw/openclaw:2026.12.21 -c '
+          find / -type d \( -name "baileys" -o -name "@whiskeysockets" \) -not -path "/proc/*" 2>/dev/null | head
+          for p in $(find / -path "*baileys/package.json" -not -path "/proc/*" 2>/dev/null | head -3); do echo $p; grep "\"version\"\|\"main\"\|\"type\"" $p; done
+          grep -rIl "useMultiFileAuthState" / --include=*.js 2>/dev/null | grep -v baileys/lib | head -5
+          f=$(grep -rIl "useMultiFileAuthState" / --include=*.js 2>/dev/null | grep -iv "node_modules/@whiskeysockets\|node_modules/baileys" | head -1); echo FILE $f
+          grep -o ".\{200\}useMultiFileAuthState.\{300\}" $f | head -3
+          grep -rIoh "credentials/whatsapp[^\"'"'"'\`]*\|whatsapp/auth[^\"'"'"'\`]*\|authDir[^;]\{0,160\}" /app --include=*.js 2>/dev/null | sort | uniq | head -20
+          which node; node -v; ls /app | head -30'
