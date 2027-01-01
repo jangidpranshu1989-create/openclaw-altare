@@ -56,6 +56,7 @@ jobs:
           docker exec oc grep -q '+919999999999' /data/.openclaw/openclaw.json && echo "settings kept"
           docker exec oc grep -q 'groq/openai/gpt-oss-120b' /data/.openclaw/openclaw.json && echo "model set" || { echo "model NOT set"; docker logs oc 2>&1 | grep -a altare-start; exit 1; }
           docker logs oc 2>&1 | grep -a altare-start
+          docker exec oc grep -q '"profile": "minimal"' /data/.openclaw/openclaw.json && echo "lean prompt set" || { echo "lean prompt NOT set"; exit 1; }
           docker logs oc 2>&1 | grep -ai "invalid config\|config error" && exit 1 || true
           docker inspect oc --format 'OOMKilled={{.State.OOMKilled}}'
           docker logs oc 2>&1 | tail -15

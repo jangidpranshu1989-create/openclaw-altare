@@ -103,11 +103,12 @@ if [ -n "${TELEGRAM_BOT_TOKEN:-}" ]; then
   oc plugins inspect telegram >/dev/null 2>&1 || oc plugins install @openclaw/telegram --accept-capabilities >/dev/null 2>&1 || true
   oc config set plugins.entries.telegram.enabled true >/dev/null 2>&1 || jset plugins.entries.telegram.enabled true 2>/dev/null || true
   tg='[{"path":"channels.telegram.enabled","value":true},{"path":"channels.telegram.botToken","value":"'"$TELEGRAM_BOT_TOKEN"'"},{"path":"channels.telegram.groupPolicy","value":"allowlist"}'
+  # Keep "pairing" by default so users approved earlier stay approved; ids in
+  # TELEGRAM_ALLOW_FROM are let in without a code. TELEGRAM_DM_POLICY=allowlist locks it to those ids.
+  tg="$tg"',{"path":"channels.telegram.dmPolicy","value":"'"${TELEGRAM_DM_POLICY:-pairing}"'"}'
   if [ -n "${TELEGRAM_ALLOW_FROM:-}" ]; then
     ids=$(printf '%s' "$TELEGRAM_ALLOW_FROM" | tr -d ' ' | awk -F, '{for(i=1;i<=NF;i++) if($i!="") printf "%s\"%s\"", (n++?",":""), $i}')
-    tg="$tg"',{"path":"channels.telegram.dmPolicy","value":"allowlist"},{"path":"channels.telegram.allowFrom","value":['"$ids"']}'
-  else
-    tg="$tg"',{"path":"channels.telegram.dmPolicy","value":"pairing"}'
+    tg="$tg"',{"path":"channels.telegram.allowFrom","value":['"$ids"']}'
   fi
   oc config set --batch-json "$tg]" >/dev/null 2>&1 || log "Telegram settings failed"
   if [ -z "${TELEGRAM_ALLOW_FROM:-}" ] && [ "${TELEGRAM_AUTO_PAIR_FIRST:-1}" = 1 ] && [ ! -f "$OPENCLAW_STATE_DIR/.tg-owner-paired" ]; then
@@ -144,6 +145,20 @@ if [ -n "$model" ]; then
     jset agents.defaults.model.primary "\"$model\"" && log "model: $model (set directly)" \
       || log "could not set model $model: $(printf '%s' "$out" | tail -3)"
   fi
+fi
+# --- Lean prompt: Groq's free tier allows only ~8,000 tokens per request, and the full
+# OpenClaw prompt (all tools + skills + workspace files) is bigger than that.
+# OPENCLAW_LEAN=1 forces it, 0 turns it off; by default it is on for groq/ models.
+lean="${OPENCLAW_LEAN:-}"
+[ -z "$lean" ] && case "$model" in groq/*) lean=1 ;; *) lean=0 ;; esac
+if [ "$lean" = 1 ]; then
+  for kv in "tools.profile=\"${OPENCLAW_TOOLS_PROFILE:-minimal}\"" "agents.defaults.skills=[]" \
+            "agents.defaults.bootstrapMaxChars=2000" "agents.defaults.bootstrapTotalMaxChars=4000"; do
+    k=${kv%%=*}; v=${kv#*=}
+    oc config set --batch-json '[{"path":"'"$k"'","value":'"$v"'}]' >/dev/null 2>&1 || jset "$k" "$v" 2>/dev/null \
+      || log "could not set $k"
+  done
+  log "lean prompt on (tools profile: ${OPENCLAW_TOOLS_PROFILE:-minimal})"
 fi
 [ -n "${OPENCLAW_MODEL_FALLBACKS:-}" ] && oc config set --batch-json \
   '[{"path":"agents.defaults.model.fallbacks","value":['"$(printf '%s' "$OPENCLAW_MODEL_FALLBACKS" | tr -d ' ' | awk -F, '{for(i=1;i<=NF;i++) if($i!="") printf "%s\"%s\"", (n++?",":""), $i}')"']}]' >/dev/null 2>&1
