@@ -4,6 +4,8 @@ on:
     inputs:
       redeploy:
         default: '0'
+      setenv:
+        default: ''
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -19,6 +21,7 @@ jobs:
           mask() { sed -E 's/[0-9]{6,12}:[A-Za-z0-9_-]{30,}/<BOT_TOKEN>/g; s/(TOKEN|KEY|SECRET|PASSWORD)([=": ]+)[^ ",]+/\1\2<hidden>/gI'; }
           r() { for i in 1 2 3 4 5; do out=$("$@" 2>&1) && { echo "$out" | mask; return 0; }; echo "$out" | grep -q 'heavy traffic' || { echo "$out" | mask; return 1; }; sleep 15; done; }
           echo "== help"; altr --help 2>&1 | mask; altr docker --help 2>&1 | mask; altr team --help 2>&1 | mask
+          [ -n "${{ github.event.inputs.setenv }}" ] && { echo "== env set"; r altr docker env set openclaw ${{ github.event.inputs.setenv }}; sleep 600; }
           [ "${{ github.event.inputs.redeploy }}" = 1 ] && { echo "== redeploy"; r altr docker redeploy openclaw; sleep 600; }
           echo "== info"; r altr docker info openclaw
           echo "== app env names"; r altr docker env ls openclaw | awk '{print $1}'
