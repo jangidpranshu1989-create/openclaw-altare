@@ -13,6 +13,7 @@ jobs:
       - name: Create or update the app
         env:
           GW: ${{ secrets.OC_GATEWAY_TOKEN }}
+          GEMINI: ${{ secrets.GEMINI_API_KEY }}
         run: |
           retry() { for i in 1 2 3 4 5 6; do out=$("$@" 2>&1) && { echo "$out"; return 0; }; echo "try $i: $out"; sleep 15; done; return 1; }
           altr whoami
@@ -23,5 +24,6 @@ jobs:
               --port 18789 --memory 2048 --location in-jpr --auto-update \
               -e OPENCLAW_GATEWAY_TOKEN="$GW" -e WHATSAPP_ALLOW_FROM=+918529418454 -e WHATSAPP_SELF_CHAT=1
           fi
+          if [ -n "$GEMINI" ]; then retry altr docker env set openclaw GEMINI_API_KEY="$GEMINI"; fi
           retry altr docker info openclaw
           retry altr domains ls openclaw || true
