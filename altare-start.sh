@@ -59,6 +59,11 @@ batch='[{"path":"gateway.mode","value":"local"},{"path":"gateway.bind","value":"
 if [ -n "$PUBLIC_URL" ]; then
   batch="$batch"',{"path":"gateway.publicOrigin","value":"'"${PUBLIC_URL%/}"'"}'
 fi
+# Altare's HTTPS proxy reaches the app from a private address; without this the
+# gateway answers every request with 403 proxy_attribution_required.
+TP="${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10}"
+tp=$(printf '%s' "$TP" | tr -d ' ' | awk -F, '{for(i=1;i<=NF;i++) if($i!="") printf "%s\"%s\"", (n++?",":""), $i}')
+batch="$batch"',{"path":"gateway.trustedProxies","value":['"$tp"']}'
 batch="$batch]"
 oc config set --batch-json "$batch" >/dev/null 2>&1 || log "gateway settings failed (continuing)"
 
