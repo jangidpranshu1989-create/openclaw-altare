@@ -23,7 +23,15 @@ fi
 mkdir -p "$OPENCLAW_STATE_DIR" "$OPENCLAW_WORKSPACE_DIR" "$HOME"
 if [ "$(id -u)" = 0 ]; then
   chown -R node:node "$DATA" 2>/dev/null || true
-  AS_NODE=(setpriv --reuid=node --regid=node --init-groups --)
+  # Some hosts (Altare Docker Apps) block changing the group id. Use the first way
+  # of switching to "node" that works here, otherwise keep running as root.
+  AS_NODE=()
+  for try in "setpriv --reuid=node --regid=node --init-groups --" \
+             "setpriv --reuid=node --regid=node --clear-groups --" \
+             "setpriv --reuid=node --"; do
+    if $try true >/dev/null 2>&1; then read -r -a AS_NODE <<<"$try"; break; fi
+  done
+  [ ${#AS_NODE[@]} -eq 0 ] && log "cannot switch to the node user here; running as root"
 else
   AS_NODE=()
 fi
