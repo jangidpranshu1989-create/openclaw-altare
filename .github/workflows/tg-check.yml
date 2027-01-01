@@ -1,0 +1,32 @@
+name: telegram check
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      ALTARE_TOKEN: ${{ secrets.ALTARE_TOKEN }}
+    steps:
+      - name: Install altr
+        run: |
+          for i in 1 2 3 4 5 6; do curl -fsSL -A 'Mozilla/5.0 (X11; Linux x86_64)' -o altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64 && break; sleep 10; done
+          sudo install altr /usr/local/bin/altr
+      - name: Inspect
+        run: |
+          mask() { sed -E 's/[0-9]{6,12}:[A-Za-z0-9_-]{30,}/<BOT_TOKEN>/g; s/(TOKEN|KEY|SECRET|PASSWORD)([=": ]+)[^ ",]+/\1\2<hidden>/gI'; }
+          r() { for i in 1 2 3 4 5; do out=$("$@" 2>&1) && { echo "$out" | mask; return 0; }; echo "$out" | grep -q 'heavy traffic' || { echo "$out" | mask; return 1; }; sleep 15; done; }
+          echo "== help"; altr --help 2>&1 | mask; altr docker --help 2>&1 | mask; altr team --help 2>&1 | mask
+          echo "== info"; r altr docker info openclaw
+          echo "== app env names"; r altr docker env ls openclaw --json | grep -oE '"(name|key)": *"[^"]+"' || true
+          echo "== logs"; for c in "docker logs openclaw" "logs openclaw"; do altr $c --help >/dev/null 2>&1 && { r altr $c | tail -150; break; }; done
+      - name: Telegram token test
+        run: |
+          T=""
+          for c in "team vars ls --json" "team variables ls --json" "team env ls --json" "env ls openclaw --json" "docker env ls openclaw --json"; do
+            j=$(altr $c 2>/dev/null) || continue
+            T=$(echo "$j" | grep -oE '[0-9]{6,12}:[A-Za-z0-9_-]{30,}' | head -1)
+            [ -n "$T" ] && { echo "token found via: altr $c"; break; }
+          done
+          [ -z "$T" ] && { echo "token not readable from altr"; exit 0; }
+          echo "::add-mask::$T"
+          echo "getMe:"; curl -s "https://api.telegram.org/bot$T/getMe" | sed -E 's/[0-9]{6,12}:[A-Za-z0-9_-]{30,}/<BOT_TOKEN>/g'
+          echo; echo "getWebhookInfo:"; curl -s "https://api.telegram.org/bot$T/getWebhookInfo" | sed -E 's/[0-9]{6,12}:[A-Za-z0-9_-]{30,}/<BOT_TOKEN>/g'
