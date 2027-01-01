@@ -18,7 +18,7 @@ jobs:
           echo "== info"; r altr docker info openclaw
           echo "== app env names"; r altr docker env ls openclaw | awk '{print $1}'
           echo "== logs help"; altr logs --help 2>&1 | mask
-          echo "== logs"; r altr logs openclaw | tail -200
+          echo "== logs"; r altr logs openclaw --tail 400 --since 3h
       - name: Telegram token test
         run: |
           T=""
